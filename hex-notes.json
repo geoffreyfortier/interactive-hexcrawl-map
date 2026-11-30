@@ -1,0 +1,35 @@
+{
+  "hexes": {
+    "012.024": {
+      "explored": true,
+      "pin": "settlement_town",
+      "title": "Oakhaven Crossing",
+      "notes": "Walled river town with a toll bridge and weekly market. Rumor: old watchtower north of the ford has been sealed from the inside."
+    },
+    "013.023": {
+      "explored": true,
+      "pin": "landmark_nature",
+      "title": "Whispering Pines",
+      "notes": "Dense old-growth stand where wind through the needles sounds like low chanting. Good foraging for resin and wild herbs."
+    },
+    "014.025": {
+      "explored": false,
+      "pin": "adventure_ruins",
+      "title": "Sunken Keep",
+      "notes": "Flooded curtain walls half-swallowed by marshland. Low tide exposes a narrow postern gate."
+    },
+    "015.022": {
+      "explored": false,
+      "pin": "adventure_dungeon",
+      "title": "The Barrow Shaft",
+      "notes": "Vertical stone shaft dropping into cool air. Local shepherds warn against dropping lanterns down it."
+    }
+  },
+  "calib": {
+    "shiftX": -2,
+    "shiftY": -1,
+    "scalePct": 100,
+    "borderPct": 4.6,
+    "gridOpacity": 0.25
+  }
+}

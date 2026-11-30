@@ -1,0 +1,1497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Interactive Hexcrawl Map</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #141210;
+    color: #e8e0d5;
+    font-family: system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+  #toolbar {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 20;
+    background: rgba(24, 20, 17, 0.94);
+    border: 1px solid #5c4b3b;
+    border-radius: 8px;
+    padding: 8px 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    max-width: calc(100vw - 24px);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+    font-size: 12px;
+  }
+  #toolbar strong { color: #f2c97d; font-size: 13px; }
+  .tool-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 5px;
+    padding: 2px 6px;
+  }
+  .search-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  #search-input {
+    width: 155px;
+  }
+  #search-results {
+    position: fixed;
+    top: 56px;
+    left: 12px;
+    z-index: 35;
+    width: 310px;
+    max-width: calc(100vw - 24px);
+    max-height: 280px;
+    overflow-y: auto;
+    background: rgba(24, 20, 17, 0.97);
+    border: 1px solid #8c7055;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.75);
+    display: none;
+    font-size: 12px;
+  }
+  .search-item {
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.07);
+    cursor: pointer;
+  }
+  .search-item:last-child { border-bottom: none; }
+  .search-item:hover { background: #2f261f; }
+  .search-item-coord {
+    font-family: monospace;
+    color: #f2c97d;
+    font-weight: bold;
+  }
+  .search-item-title {
+    color: #fff;
+    font-weight: bold;
+    margin-top: 2px;
+  }
+  .search-item-snippet {
+    color: #bfb4a6;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-empty {
+    padding: 8px 10px;
+    color: #a89c8e;
+    font-style: italic;
+  }
+  button, label.btn {
+    background: #2c241e;
+    color: #e8e0d5;
+    border: 1px solid #6e5a47;
+    border-radius: 5px;
+    padding: 4px 8px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  button:hover, label.btn:hover { background: #3e332a; }
+  button.locked {
+    background: #3b2d1d;
+    border-color: #d4a359;
+    color: #f7d894;
+  }
+  .nudge-btn { padding: 3px 7px; font-family: monospace; }
+  input[type="text"] {
+    background: #1c1714;
+    border: 1px solid #5c4b3b;
+    color: #e8e0d5;
+    padding: 4px 7px;
+    border-radius: 5px;
+    width: 105px;
+    font-size: 12px;
+  }
+  input[type="range"] {
+    width: 68px;
+    accent-color: #d4a359;
+    cursor: pointer;
+  }
+  #hud-coord {
+    font-family: monospace;
+    color: #9ed2ff;
+    min-width: 98px;
+  }
+  #sync-status {
+    font-size: 11px;
+    color: #bfb4a6;
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.1);
+    cursor: pointer;
+  }
+  #sync-status.ok { color: #8be0a4; border-color: rgba(139, 224, 164, 0.35); }
+  #sync-status.warn { color: #f2c97d; border-color: rgba(242, 201, 125, 0.35); }
+  #sync-status.err { color: #ff9b9b; border-color: rgba(255, 155, 155, 0.35); }
+  #tooltip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 30;
+    background: rgba(20, 17, 14, 0.95);
+    border: 1px solid #d4a359;
+    border-radius: 6px;
+    padding: 8px 10px;
+    max-width: 260px;
+    font-size: 12px;
+    line-height: 1.4;
+    display: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.7);
+  }
+  #tooltip .tt-coord { font-family: monospace; color: #f2c97d; font-weight: bold; }
+  #tooltip .tt-title { font-weight: bold; color: #fff; margin-top: 2px; }
+  #tooltip .tt-notes { color: #cfc6ba; margin-top: 4px; white-space: pre-wrap; }
+
+  #modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.55);
+    z-index: 40;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  #modal {
+    background: #1f1a16;
+    border: 1px solid #8c7055;
+    border-radius: 8px;
+    padding: 18px;
+    width: 360px;
+    max-width: 92vw;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+  }
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  #modal h3 { color: #f2c97d; margin: 0; font-family: monospace; }
+  #modal-x-btn {
+    background: transparent;
+    border: 1px solid #5c4b3b;
+    color: #bfb4a6;
+    font-size: 16px;
+    line-height: 1;
+    padding: 4px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  #modal-x-btn:hover { background: #3e332a; color: #fff; }
+  #modal label { display: block; font-size: 12px; color: #bfb4a6; margin: 8px 0 4px; }
+  #modal input[type="text"], #modal textarea, #modal select {
+    width: 100%;
+    background: #14110e;
+    border: 1px solid #5c4b3b;
+    color: #fff;
+    border-radius: 5px;
+    padding: 7px;
+    font-family: inherit;
+    font-size: 13px;
+  }
+  #modal textarea { height: 100px; resize: vertical; }
+  #modal input[type="text"]:read-only, #modal textarea:read-only {
+    background: #181411;
+    border-color: #3d3228;
+    color: #dfd6ca;
+    cursor: default;
+  }
+  #modal input[type="checkbox"]:disabled, #modal select:disabled {
+    cursor: default;
+    opacity: 0.85;
+  }
+  #view-status {
+    font-size: 11px;
+    color: #b5a898;
+    margin-top: 6px;
+    font-style: italic;
+  }
+  .modal-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .btn-primary { background: #6b4c2a; border-color: #d4a359; color: #fff; }
+  .btn-danger { background: #592525; border-color: #a84444; }
+  canvas { display: block; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+
+  #credit-footer {
+  position: fixed;
+  bottom: 10px;
+  right: 12px;
+  z-index: 15;
+  background: rgba(20, 17, 14, 0.78);
+  border: 1px solid rgba(140, 112, 85, 0.45);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #bfb4a6;
+  pointer-events: none;
+  text-align: right;
+  max-width: calc(100vw - 24px);
+}
+#credit-footer a {
+  color: #f2c97d;
+  text-decoration: none;
+  pointer-events: auto;
+}
+#credit-footer a:hover {
+  text-decoration: underline;
+}
+
+  @media (max-width: 768px) {
+    #toolbar {
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      max-width: none;
+      padding: 6px 8px;
+      gap: 6px;
+      font-size: 11px;
+      max-height: 34vh;
+      overflow-y: auto;
+    }
+    #toolbar strong {
+      font-size: 12px;
+    }
+    #hud-coord {
+      min-width: 82px;
+      font-size: 11px;
+    }
+    #jump-input {
+      width: 92px;
+      font-size: 12px;
+      padding: 5px 6px;
+    }
+    .search-wrap {
+      flex: 1 1 130px;
+      min-width: 120px;
+    }
+    #search-input {
+      width: 100%;
+      font-size: 12px;
+      padding: 5px 6px;
+    }
+    button, label.btn {
+      padding: 5px 7px;
+      font-size: 11px;
+    }
+    #search-results {
+      left: 8px;
+      right: 8px;
+      width: auto;
+      max-width: none;
+      max-height: 40vh;
+    }
+    #modal {
+      width: 94vw;
+      padding: 14px;
+    }
+    #modal input[type="text"], #modal textarea, #modal select {
+      font-size: 16px;
+    }
+    .modal-actions {
+      justify-content: space-between;
+    }
+    .modal-actions button {
+      flex: 1 1 auto;
+      text-align: center;
+      padding: 7px 8px;
+    }
+    #tooltip {
+      max-width: calc(100vw - 24px);
+    }
+    #credit-footer {
+      bottom: 6px;
+      right: 8px;
+      left: 8px;
+      max-width: none;
+      font-size: 10px;
+      padding: 3px 8px;
+      text-align: center;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <strong>Hexcrawl Map</strong>
+  <span id="hud-coord">Hex: ---.---</span>
+  <input type="text" id="jump-input" placeholder="Jump e.g. 012.024" />
+  <button id="jump-btn">Go</button>
+  <div class="search-wrap">
+    <input type="text" id="search-input" placeholder="Search notes/titles..." title="Search hex coordinates, titles, and notes" />
+  </div>
+  <button id="toggle-grid">Grid: ON</button>
+  <button id="toggle-lock" title="Lock editing so players can view hexes without changing them">Edit: Unlocked</button>
+
+  <div class="tool-group" title="Grid opacity" style="display: none;">
+    <span>Opac</span>
+    <input type="range" id="grid-opacity" min="0.1" max="1.0" step="0.05" value="0.25" />
+  </div>
+
+  <div class="tool-group" title="Fine-tune hex size (%) around 6-mile inner-map scale (double-click slider to reset to 100%)" style="display: none;">
+    <span>Scale</span>
+    <input type="range" id="hex-scale" min="95" max="105" step="0.1" value="100" />
+    <span id="hex-scale-val">100.0%</span>
+  </div>
+
+  <div class="tool-group" title="Nudge grid phase to align with map features" style="display: none;">
+    <button class="nudge-btn" id="nudge-left" title="Shift left">←</button>
+    <button class="nudge-btn" id="nudge-up" title="Shift up">↑</button>
+    <button class="nudge-btn" id="nudge-down" title="Shift down">↓</button>
+    <button class="nudge-btn" id="nudge-right" title="Shift right">→</button>
+    <button class="nudge-btn" id="nudge-reset" title="Reset grid alignment to default">Align Reset</button>
+  </div>
+
+  <div class="tool-group" title="Crop/clip border margin (% of image width/height)" style="display: none;">
+    <span>Border</span>
+    <input type="range" id="border-pad" min="0" max="8" step="0.1" value="4.6" />
+    <span id="border-pad-val">4.6%</span>
+  </div>
+
+  <button id="reset-view">Reset View</button>
+  <button id="save-server-btn" title="Save hex data and calibration to server endpoint">Save Online</button>
+  <span id="sync-status" title="Click to set or clear your server write token">Sync: Local only</span>
+  <button id="export-btn">Export JSON</button>
+  <label class="btn">Import JSON <input type="file" id="import-input" accept=".json" hidden /></label>
+</div>
+
+<div id="search-results"></div>
+
+<div id="tooltip">
+  <div class="tt-coord" id="tt-coord"></div>
+  <div class="tt-title" id="tt-title"></div>
+  <div class="tt-notes" id="tt-notes"></div>
+</div>
+
+<div id="modal-backdrop">
+  <div id="modal">
+    <div class="modal-header">
+      <h3 id="modal-heading">Hex 001.001</h3>
+      <button type="button" id="modal-x-btn" title="Close (Esc)" aria-label="Close">&times;</button>
+    </div>
+    <div id="view-status"></div>
+    <div class="modal-row">
+      <input type="checkbox" id="hex-explored" />
+      <label for="hex-explored" style="margin:0; cursor:pointer;">Mark Hex Explored (highlights hex)</label>
+    </div>
+    <label for="hex-pin">Pin / Category</label>
+    <select id="hex-pin">
+      <option value="">General — Area of Note (Default)</option>
+      <optgroup label="Settlements">
+        <option value="settlement_village">Settlement: Village</option>
+        <option value="settlement_town">Settlement: Town</option>
+        <option value="settlement_city">Settlement: City / Stronghold</option>
+      </optgroup>
+      <optgroup label="Landmarks">
+        <option value="landmark_monument">Landmark: Monument (Obelisk)</option>
+        <option value="landmark_shrine">Landmark: Shrine / Temple</option>
+        <option value="landmark_weird">Landmark: Weird / Portal</option>
+        <option value="landmark_nature">Landmark: Nature (Pine Tree)</option>
+      </optgroup>
+      <optgroup label="Adventure">
+        <option value="adventure_dungeon">Adventure: Dungeon Gate</option>
+        <option value="adventure_ruins">Adventure: Castle Ruins</option>
+        <option value="adventure_lair">Adventure: Lair / Skull</option>
+      </optgroup>
+    </select>
+    <label for="hex-title">Landmark / Settlement / Terrain Title</label>
+    <input type="text" id="hex-title" placeholder="e.g., Outpost, Bandit Camp..." />
+    <label for="hex-notes">Exploration Notes & Rumors</label>
+    <textarea id="hex-notes" placeholder="Enter discoveries, encounters, resources..."></textarea>
+    <div class="modal-actions">
+      <button id="copy-hex-link" title="Copy direct link to this hex">Copy Link</button>
+      <button class="btn-danger" id="delete-hex">Clear</button>
+      <button id="close-modal">Close</button>
+      <button class="btn-primary" id="save-hex">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="credit-footer">
+  <div>Map Art: <em>Your Map Title &amp; Attribution</em>.</div>
+  <div>Interactive Hexcrawl Mapper based on work by <a href="https://arcane.org/">Geoffrey Fortier</a>.</div>
+  <div>Select code inspiration by <a href="https://www.redblobgames.com/grids/hexagons/">Red Blob Games</a>.</div>
+</div>
+
+<canvas id="mapCanvas"></canvas>
+
+<script>
+const IMAGE_SRC = "map.jpg";
+// Set to "" or null to disable automatic startup JSON fetch
+const DEFAULT_JSON_SRC = "hex-notes.json";
+const SAVE_ENDPOINT = "save-map.php";
+const TOKEN_SESSION_KEY = "hexcrawl_map_token";
+const TOTAL_MILES_WIDTH = 1000;
+const MILES_PER_HEX = 6;
+const STORAGE_KEY = "hexcrawl_hex_data_v1";
+
+const PIN_META = {
+  "": { label: "Area of Note", color: "#f7c952" },
+  "settlement_village": { label: "Village", color: "#6ee799" },
+  "settlement_town": { label: "Town", color: "#4cc9f0" },
+  "settlement_city": { label: "City / Stronghold", color: "#ffd166" },
+  "landmark_monument": { label: "Monument", color: "#d8b4fe" },
+  "landmark_shrine": { label: "Shrine", color: "#f9a8d4" },
+  "landmark_weird": { label: "Weird", color: "#c084fc" },
+  "landmark_nature": { label: "Nature", color: "#4ade80" },
+  "adventure_dungeon": { label: "Dungeon", color: "#fb923c" },
+  "adventure_ruins": { label: "Ruins", color: "#e2e8f0" },
+  "adventure_lair": { label: "Lair / Monster", color: "#ff6b6b" }
+};
+
+function getPinInfo(pinKey) {
+  const k = String(pinKey || "");
+  return PIN_META[k] || PIN_META[""];
+}
+
+const DEFAULT_CALIB = {
+  shiftX: -2,
+  shiftY: -1,
+  scalePct: 100,
+  borderPct: 4.6,
+  gridOpacity: 0.25
+};
+
+const canvas = document.getElementById("mapCanvas");
+const ctx = canvas.getContext("2d");
+
+let img = new Image();
+let imgLoaded = false;
+
+// Saved state: { hexes: {...}, calib: { shiftX, shiftY, scalePct, borderPct, gridOpacity } }
+const savedState = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+let hexData = savedState.hexes || (typeof savedState === "object" && !savedState.calib ? savedState : {});
+
+let calib = Object.assign({}, DEFAULT_CALIB, savedState.calib || {});
+let gridOpacity = calib.gridOpacity;
+
+// Inner map bounds (in image pixels)
+let mapLeft = 0, mapTop = 0, mapRight = 0, mapBottom = 0, mapW = 0, mapH = 0;
+
+// Grid geometry variables
+let hexW = 0, hexR = 0, hexH = 0, colStep = 0;
+let numCols = 0, numRows = 0;
+
+// Camera & display state
+let scale = 1, offsetX = 0, offsetY = 0;
+let isDragging = false, dragMoved = false;
+let lastMouseX = 0, lastMouseY = 0;
+let showGrid = true;
+let editLocked = false;
+let hoveredHex = null;
+let editingKey = null;
+
+function setSyncStatus(text, stateClass = "") {
+  const el = document.getElementById("sync-status");
+  el.textContent = text;
+  el.className = stateClass ? stateClass : "";
+}
+
+function getWriteToken(promptIfMissing = false) {
+  let token = sessionStorage.getItem(TOKEN_SESSION_KEY) || "";
+  if (!token && promptIfMissing) {
+    const entered = window.prompt("Enter map write token for your server save endpoint (stored for this browser tab only):");
+    if (entered !== null) {
+      token = entered.trim();
+      if (token) {
+        sessionStorage.setItem(TOKEN_SESSION_KEY, token);
+      }
+    }
+  }
+  return token;
+}
+
+async function saveToServer({ promptForToken = false, showAlerts = false } = {}) {
+  if (!SAVE_ENDPOINT) {
+    setSyncStatus("Sync: Local only");
+    return false;
+  }
+  const token = getWriteToken(promptForToken);
+  if (!token) {
+    setSyncStatus("Sync: Token needed", "warn");
+    if (showAlerts) alert("No write token set. Click the Sync pill or enter your token to save online.");
+    return false;
+  }
+
+  calib.gridOpacity = gridOpacity;
+  setSyncStatus("Sync: Saving...", "warn");
+
+  try {
+    const res = await fetch(SAVE_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Map-Token": token
+      },
+      body: JSON.stringify({
+        token,
+        hexes: hexData,
+        calib
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      if (res.status === 403) {
+        sessionStorage.removeItem(TOKEN_SESSION_KEY);
+        setSyncStatus("Sync: Bad token", "err");
+        if (showAlerts) alert("Server rejected the write token (403 Forbidden). Try saving again to re-enter it.");
+      } else {
+        setSyncStatus("Sync: Server error", "err");
+        if (showAlerts) alert(`Server save failed: ${data.error || res.status}`);
+      }
+      return false;
+    }
+
+    setSyncStatus("Sync: Saved online", "ok");
+    return true;
+  } catch {
+    setSyncStatus("Sync: Offline / Local", "warn");
+    if (showAlerts) alert("Could not reach the server save endpoint. Changes are still saved locally in your browser.");
+    return false;
+  }
+}
+
+function persistState({ syncServer = true } = {}) {
+  calib.gridOpacity = gridOpacity;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ hexes: hexData, calib }));
+  if (syncServer && SAVE_ENDPOINT) {
+    saveToServer({ promptForToken: false, showAlerts: false });
+  }
+}
+
+function applyImportedPayload(parsed) {
+  if (!parsed || typeof parsed !== "object") return false;
+  if (parsed.hexes) {
+    hexData = parsed.hexes;
+    if (parsed.calib) {
+      calib = Object.assign({}, DEFAULT_CALIB, parsed.calib);
+      syncCalibUI();
+      recomputeGeometry();
+    }
+  } else {
+    hexData = parsed;
+  }
+  return true;
+}
+
+async function loadDefaultJsonIfAvailable() {
+  if (!DEFAULT_JSON_SRC) return;
+  try {
+    const res = await fetch(DEFAULT_JSON_SRC, { cache: "no-store" });
+    if (!res.ok) return;
+    const parsed = await res.json();
+    if (applyImportedPayload(parsed)) {
+      persistState({ syncServer: false });
+      setSyncStatus("Sync: Loaded server JSON", "ok");
+      draw();
+    }
+  } catch {
+    // Silent fallback when no default JSON file is present or under file:// restrictions
+  }
+}
+
+function syncCalibUI() {
+  gridOpacity = calib.gridOpacity;
+  document.getElementById("grid-opacity").value = gridOpacity;
+  document.getElementById("hex-scale").value = calib.scalePct;
+  document.getElementById("hex-scale-val").textContent = `${calib.scalePct.toFixed(1)}%`;
+  document.getElementById("border-pad").value = calib.borderPct;
+  document.getElementById("border-pad-val").textContent = `${calib.borderPct.toFixed(1)}%`;
+}
+
+function syncLockUI() {
+  const btn = document.getElementById("toggle-lock");
+  btn.textContent = editLocked ? "Edit: Locked" : "Edit: Unlocked";
+  btn.classList.toggle("locked", editLocked);
+}
+
+function pad(n) {
+  return String(n).padStart(3, "0");
+}
+
+function keyFor(col, row) {
+  return `${pad(col + 1)}.${pad(row + 1)}`;
+}
+
+function recomputeGeometry() {
+  if (!imgLoaded) return;
+  const padX = img.width * (calib.borderPct / 500);
+  const padY = img.height * (calib.borderPct / 250);
+  mapLeft = padX;
+  mapRight = img.width - padX;
+  mapTop = padY;
+  mapBottom = img.height - padY;
+  mapW = Math.max(10, mapRight - mapLeft);
+  mapH = Math.max(10, mapBottom - mapTop);
+
+  // 6-mile flat-top hex width across the inner 1,000-mile map width
+  hexW = (mapW / (TOTAL_MILES_WIDTH / MILES_PER_HEX)) * (calib.scalePct / 100);
+  hexR = hexW / 2;
+  hexH = Math.sqrt(3) * hexR;
+  colStep = hexW * 0.75;
+
+  numCols = Math.ceil(mapW / colStep) + 3;
+  numRows = Math.ceil(mapH / hexH) + 3;
+}
+
+function parseHexCoord(raw) {
+  if (!raw) return null;
+  const cleaned = decodeURIComponent(String(raw)).replace(/^#/, "").trim();
+  const match = cleaned.match(/^(?:hex=)?(\d{1,3})[.\-,:\s](\d{1,3})$/i);
+  if (!match) return null;
+  const col = parseInt(match[1], 10) - 1;
+  const row = parseInt(match[2], 10) - 1;
+  if (col < 0 || row < 0 || col >= numCols || row >= numRows) return null;
+  return { col, row };
+}
+
+function jumpToHexCoord(raw, { silent = false } = {}) {
+  if (!imgLoaded) return false;
+  const parsed = parseHexCoord(raw);
+  if (!parsed) {
+    if (!silent) alert("Enter coordinates like 096.063");
+    return false;
+  }
+  const { col, row } = parsed;
+  const { x, y } = hexCenter(col, row);
+  scale = Math.max(scale, 5.5);
+  offsetX = canvas.width / 2 - x * scale;
+  offsetY = canvas.height / 2 - y * scale;
+  hoveredHex = { col, row };
+  document.getElementById("hud-coord").textContent = `Hex: ${keyFor(col, row)}`;
+  draw();
+  return true;
+}
+
+function getHexFromUrl() {
+  if (window.location.hash && window.location.hash.length > 1) {
+    return window.location.hash.slice(1);
+  }
+  const params = new URLSearchParams(window.location.search);
+  return params.get("hex") || "";
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function searchHexEntries(query) {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return [];
+  const matches = [];
+  for (const [key, entry] of Object.entries(hexData || {})) {
+    if (!entry || typeof entry !== "object") continue;
+    const title = String(entry.title || "");
+    const notes = String(entry.notes || "");
+    const pinLabel = entry.pin ? getPinInfo(entry.pin).label : "";
+    const hay = `${key} ${title} ${notes} ${pinLabel}`.toLowerCase();
+    if (hay.includes(q)) {
+      let score = 2;
+      if (key.toLowerCase().includes(q)) score = 0;
+      else if (title.toLowerCase().includes(q)) score = 1;
+      matches.push({ key, entry, title, notes, score });
+    }
+  }
+  matches.sort((a, b) => (a.score - b.score) || a.key.localeCompare(b.key));
+  return matches;
+}
+
+function positionSearchDropdown() {
+  const input = document.getElementById("search-input");
+  const dropdown = document.getElementById("search-results");
+  const rect = input.getBoundingClientRect();
+  dropdown.style.top = `${Math.min(window.innerHeight - 100, rect.bottom + 6)}px`;
+  if (window.innerWidth <= 768) {
+    dropdown.style.left = "8px";
+    dropdown.style.right = "8px";
+  } else {
+    dropdown.style.right = "";
+    dropdown.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - dropdown.offsetWidth - 12))}px`;
+  }
+}
+
+function renderSearchResults() {
+  const input = document.getElementById("search-input");
+  const dropdown = document.getElementById("search-results");
+  const q = input.value.trim();
+  if (!q) {
+    dropdown.style.display = "none";
+    dropdown.innerHTML = "";
+    return;
+  }
+
+  const matches = searchHexEntries(q);
+  positionSearchDropdown();
+
+  if (matches.length === 0) {
+    dropdown.innerHTML = `<div class="search-empty">No matching hexes found.</div>`;
+    dropdown.style.display = "block";
+    return;
+  }
+
+  dropdown.innerHTML = matches.slice(0, 25).map((m) => {
+    const snippetSource = m.notes || (m.entry.explored ? "Explored" : "");
+    const snippet = snippetSource.replace(/\s+/g, " ").trim();
+    const hasPin = !!m.entry.pin;
+    const pinTag = hasPin ? ` • ${getPinInfo(m.entry.pin).label}` : "";
+    return `
+      <div class="search-item" data-key="${escapeHtml(m.key)}">
+        <div class="search-item-coord">Hex ${escapeHtml(m.key)}${m.entry.explored ? " • Explored" : ""}${escapeHtml(pinTag)}</div>
+        ${m.title ? `<div class="search-item-title">${escapeHtml(m.title)}</div>` : ""}
+        ${snippet ? `<div class="search-item-snippet">${escapeHtml(snippet)}</div>` : ""}
+      </div>
+    `;
+  }).join("");
+  dropdown.style.display = "block";
+
+  dropdown.querySelectorAll(".search-item").forEach((el) => {
+    el.onclick = () => {
+      const key = el.getAttribute("data-key");
+      jumpToHexCoord(key, { silent: true });
+      dropdown.style.display = "none";
+      openModal(key);
+    };
+  });
+}
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  draw();
+}
+window.addEventListener("resize", () => {
+  resizeCanvas();
+  if (document.getElementById("search-results").style.display === "block") {
+    positionSearchDropdown();
+  }
+});
+
+img.onload = async () => {
+  imgLoaded = true;
+  syncCalibUI();
+  syncLockUI();
+  recomputeGeometry();
+  resetView();
+  await loadDefaultJsonIfAvailable();
+  const initialHex = getHexFromUrl();
+  if (initialHex) {
+    jumpToHexCoord(initialHex, { silent: true });
+  }
+};
+img.onerror = () => {
+  alert(`Could not load "${IMAGE_SRC}". Place this HTML file in the exact same folder as your map image.`);
+};
+img.src = IMAGE_SRC;
+
+window.addEventListener("hashchange", () => {
+  if (window.location.hash && window.location.hash.length > 1) {
+    jumpToHexCoord(window.location.hash.slice(1), { silent: true });
+  }
+});
+
+function resetView() {
+  if (!imgLoaded) return;
+  const scaleX = canvas.width / img.width;
+  const scaleY = canvas.height / img.height;
+  scale = Math.min(scaleX, scaleY) * 0.96;
+  offsetX = (canvas.width - img.width * scale) / 2;
+  offsetY = (canvas.height - img.height * scale) / 2;
+  draw();
+}
+
+function hexCenter(col, row) {
+  const x = mapLeft + col * colStep + hexR + calib.shiftX;
+  const y = mapTop + row * hexH + (col % 2 === 1 ? hexH / 2 : 0) + hexH / 2 + calib.shiftY;
+  return { x, y };
+}
+
+function pixelToHex(ix, iy) {
+  const approxCol = Math.floor((ix - mapLeft - calib.shiftX) / colStep);
+  let best = null;
+  let bestDist = Infinity;
+
+  for (let c = Math.max(-2, approxCol - 2); c <= Math.min(numCols, approxCol + 2); c++) {
+    const yOffset = mapTop + (c % 2 === 1 ? hexH / 2 : 0) + hexH / 2 + calib.shiftY;
+    const approxRow = Math.round((iy - yOffset) / hexH);
+    for (let r = Math.max(-2, approxRow - 2); r <= Math.min(numRows, approxRow + 2); r++) {
+      const center = hexCenter(c, r);
+      const dx = ix - center.x;
+      const dy = iy - center.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist) {
+        bestDist = d;
+        best = { col: c, row: r };
+      }
+    }
+  }
+  return best;
+}
+
+function traceHexPath(cx, cy) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 180) * (60 * i);
+    const vx = cx + hexR * Math.cos(angle);
+    const vy = cy + hexR * Math.sin(angle);
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.closePath();
+}
+
+function getMarkerRadius() {
+  // Ensure markers remain clearly legible even when zoomed all the way out
+  const minScreenPx = 5.5;
+  const worldMin = minScreenPx / Math.max(scale, 0.15);
+  return Math.max(worldMin, hexR * 0.34);
+}
+
+const PIN_PATH_DATA = {
+  // Village cluster (twin peaked cottages) on 512x512 coordinate space
+  settlement_village: [
+    "M148 164 L44 252 L76 252 L76 388 L220 388 L220 252 L252 252 Z",
+    "M348 196 L254 274 L282 274 L282 388 L442 388 L442 274 L470 274 Z"
+  ],
+  // Walled town gatehouse with twin flanking towers and arch
+  settlement_town: [
+    "M72 132 H152 V176 H184 V132 H232 V176 H264 V132 H344 V176 H376 V132 H440 V392 H312 V296 C312 258 288 236 256 236 C224 236 200 258 200 296 V392 H72 Z"
+  ],
+  // Castle stronghold with three crenelated towers
+  settlement_city: [
+    "M64 116 H104 V148 H128 V116 H168 V148 H192 V116 H232 V216 H244 V104 H268 V104 H280 V216 H292 V116 H332 V148 H356 V116 H396 V148 H420 V116 H448 V396 H304 V316 C304 286 284 268 256 268 C228 268 208 286 208 316 V396 H64 Z"
+  ],
+  // Tapered obelisk monument
+  landmark_monument: [
+    "M256 52 L316 144 L344 416 H168 L196 144 Z",
+    "M144 428 H368 V464 H144 Z"
+  ],
+  // Temple / shrine with stepped base, columns, and pitched roof
+  landmark_shrine: [
+    "M256 84 L424 196 H88 Z",
+    "M124 216 H168 V384 H124 Z",
+    "M234 216 H278 V384 H234 Z",
+    "M344 216 H388 V384 H344 Z",
+    "M84 396 H428 V436 H84 Z"
+  ],
+  // Arcane swirling portal / rift
+  landmark_weird: [
+    "M256 76 C362 76 436 154 436 256 C436 356 364 436 256 436 C158 436 84 368 84 274 C84 202 138 144 212 144 C272 144 316 188 316 244 C316 286 284 316 244 316 C214 316 194 294 194 268 C194 248 210 234 228 234"
+  ],
+  // Tiered evergreen pine tree
+  landmark_nature: [
+    "M256 64 L368 212 H316 L408 328 H318 L432 412 H284 V468 H228 V412 H80 L194 328 H104 L196 212 H144 Z"
+  ],
+  // Dungeon archway with vertical portcullis bars
+  adventure_dungeon: [
+    "M108 424 V240 C108 150 174 92 256 92 C338 92 404 150 404 240 V424 H348 V244 C348 192 310 156 256 156 C202 156 164 192 164 244 V424 Z",
+    "M196 228 H216 V424 H196 Z",
+    "M246 208 H266 V424 H246 Z",
+    "M296 228 H316 V424 H296 Z"
+  ],
+  // Weathered broken castle ruins
+  adventure_ruins: [
+    "M76 420 V148 H116 V184 H144 V148 H184 V284 L236 224 L288 296 L336 248 V124 H376 V156 H404 V124 H436 V420 Z"
+  ],
+  // Skull lair / monster marker
+  adventure_lair: [
+    "M256 76 C156 76 96 144 96 232 C96 286 126 326 168 346 V428 H216 V384 H240 V428 H272 V384 H296 V428 H344 V346 C386 326 416 286 416 232 C416 144 356 76 256 76 Z"
+  ]
+};
+
+const COMPILED_PIN_PATHS = {};
+for (const [k, list] of Object.entries(PIN_PATH_DATA)) {
+  COMPILED_PIN_PATHS[k] = list.map((d) => new Path2D(d));
+}
+
+function drawPinMarker(x, y, pinKey) {
+  const info = getPinInfo(pinKey);
+  const r = getMarkerRadius();
+  const paths = COMPILED_PIN_PATHS[pinKey];
+  ctx.save();
+
+  // Subtle dark halo behind the marker so it pops against both bright parchment and dark ink/forest
+  ctx.beginPath();
+  ctx.arc(x, y, r * 1.38, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(15, 12, 10, 0.72)";
+  ctx.fill();
+
+  if (paths && paths.length > 0) {
+    const iconScale = (r * 2.15) / 512;
+    ctx.translate(x - r * 1.075, y - r * 1.075);
+    ctx.scale(iconScale, iconScale);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    for (const p2d of paths) {
+      if (pinKey === "landmark_weird") {
+        ctx.strokeStyle = "#120e0b";
+        ctx.lineWidth = 74;
+        ctx.stroke(p2d);
+        ctx.strokeStyle = info.color;
+        ctx.lineWidth = 42;
+        ctx.stroke(p2d);
+      } else {
+        ctx.fillStyle = info.color;
+        ctx.fill(p2d);
+        ctx.strokeStyle = "#120e0b";
+        ctx.lineWidth = 26;
+        ctx.stroke(p2d);
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Prominent Area of Note badge
+  ctx.fillStyle = info.color;
+  ctx.strokeStyle = "#120e0b";
+  ctx.lineWidth = Math.max(1.2 / scale, r * 0.24);
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.92, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!imgLoaded) return;
+
+  ctx.save();
+  ctx.translate(offsetX, offsetY);
+  ctx.scale(scale, scale);
+
+  // 1. Full image including border
+  ctx.drawImage(img, 0, 0);
+
+  // 2. Clip all hex overlays & labels strictly inside the map border
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(mapLeft, mapTop, mapW, mapH);
+  ctx.clip();
+
+  const viewLeft = Math.max(mapLeft, -offsetX / scale);
+  const viewTop = Math.max(mapTop, -offsetY / scale);
+  const viewRight = Math.min(mapRight, (canvas.width - offsetX) / scale);
+  const viewBottom = Math.min(mapBottom, (canvas.height - offsetY) / scale);
+
+  const minCol = Math.floor((viewLeft - mapLeft - calib.shiftX) / colStep) - 1;
+  const maxCol = Math.ceil((viewRight - mapLeft - calib.shiftX) / colStep) + 1;
+  const minRow = Math.floor((viewTop - mapTop - calib.shiftY) / hexH) - 1;
+  const maxRow = Math.ceil((viewBottom - mapTop - calib.shiftY) / hexH) + 1;
+
+  const screenHexW = hexW * scale;
+
+  // Explored fills & note/pin markers
+  for (let c = minCol; c <= maxCol; c++) {
+    for (let r = minRow; r <= maxRow; r++) {
+      const key = keyFor(Math.max(0, c), Math.max(0, r));
+      const entry = hexData[key];
+      const { x, y } = hexCenter(c, r);
+
+      if (entry) {
+        if (entry.explored) {
+          traceHexPath(x, y);
+          ctx.fillStyle = "rgba(72, 175, 105, 0.28)";
+          ctx.fill();
+        }
+        if (entry.title || entry.notes || entry.pin) {
+          const pinInfo = getPinInfo(entry.pin);
+          traceHexPath(x, y);
+          ctx.fillStyle = entry.pin ? `${pinInfo.color}33` : "rgba(247, 201, 82, 0.22)";
+          ctx.fill();
+
+          ctx.strokeStyle = "#120e0b";
+          ctx.lineWidth = Math.max(3.2 / scale, hexR * 0.28);
+          ctx.stroke();
+
+          ctx.strokeStyle = entry.pin ? pinInfo.color : "#f7c952";
+          ctx.lineWidth = Math.max(1.8 / scale, hexR * 0.18);
+          ctx.stroke();
+
+          drawPinMarker(x, y, entry.pin || "");
+        }
+      }
+    }
+  }
+
+  // Hex grid lines
+  if (showGrid && screenHexW >= 3) {
+    ctx.beginPath();
+    for (let c = minCol; c <= maxCol; c++) {
+      for (let r = minRow; r <= maxRow; r++) {
+        const { x, y } = hexCenter(c, r);
+        for (let i = 0; i < 6; i++) {
+          const angle = (Math.PI / 180) * (60 * i);
+          const vx = x + hexR * Math.cos(angle);
+          const vy = y + hexR * Math.sin(angle);
+          if (i === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+      }
+    }
+    const alpha = screenHexW < 12 ? gridOpacity * 0.65 : gridOpacity;
+    ctx.strokeStyle = `rgba(28, 20, 12, ${Math.min(1, alpha).toFixed(2)})`;
+    ctx.lineWidth = 0.85 / scale;
+    ctx.stroke();
+
+    // Coordinate labels
+    if (screenHexW >= 24) {
+      const fontSize = Math.min(hexR * 0.3, 14 / scale);
+      ctx.font = `${Math.max(fontSize, hexR * 0.24)}px monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillStyle = `rgba(20, 14, 9, ${Math.min(0.9, gridOpacity + 0.25).toFixed(2)})`;
+
+      for (let c = minCol; c <= maxCol; c++) {
+        for (let r = minRow; r <= maxRow; r++) {
+          if (c < 0 || r < 0) continue;
+          const { x, y } = hexCenter(c, r);
+          ctx.fillText(keyFor(c, r), x, y + hexH * 0.43);
+        }
+      }
+    }
+  }
+
+  // Hovered hex outline
+  if (hoveredHex) {
+    const { x, y } = hexCenter(hoveredHex.col, hoveredHex.row);
+    traceHexPath(x, y);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2.2 / scale;
+    ctx.stroke();
+  }
+
+  ctx.restore(); // End border clip
+  ctx.restore();
+}
+
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const zoomFactor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+  const newScale = Math.min(Math.max(scale * zoomFactor, 0.2), 25);
+
+  offsetX = e.clientX - (e.clientX - offsetX) * (newScale / scale);
+  offsetY = e.clientY - (e.clientY - offsetY) * (newScale / scale);
+  scale = newScale;
+  draw();
+}, { passive: false });
+
+canvas.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  isDragging = true;
+  dragMoved = false;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+});
+
+window.addEventListener("mousemove", (e) => {
+  if (isDragging) {
+    const dx = e.clientX - lastMouseX;
+    const dy = e.clientY - lastMouseY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+    offsetX += dx;
+    offsetY += dy;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    draw();
+    return;
+  }
+
+  if (!imgLoaded) return;
+  const ix = (e.clientX - offsetX) / scale;
+  const iy = (e.clientY - offsetY) / scale;
+
+  if (ix >= mapLeft && iy >= mapTop && ix <= mapRight && iy <= mapBottom) {
+    const h = pixelToHex(ix, iy);
+    hoveredHex = h;
+    const key = keyFor(Math.max(0, h.col), Math.max(0, h.row));
+    document.getElementById("hud-coord").textContent = `Hex: ${key}`;
+
+    const entry = hexData[key];
+    const tt = document.getElementById("tooltip");
+    if (entry && (entry.title || entry.notes || entry.explored || entry.pin)) {
+      const pinTag = entry.pin ? ` • ${getPinInfo(entry.pin).label}` : "";
+      document.getElementById("tt-coord").textContent = `Hex ${key}${entry.explored ? " • Explored" : ""}${pinTag}`;
+      document.getElementById("tt-title").textContent = entry.title || "";
+      document.getElementById("tt-notes").textContent = entry.notes || "";
+      tt.style.display = "block";
+      tt.style.left = Math.min(e.clientX + 14, window.innerWidth - 280) + "px";
+      tt.style.top = Math.min(e.clientY + 14, window.innerHeight - 140) + "px";
+    } else {
+      tt.style.display = "none";
+    }
+    draw();
+  } else {
+    hoveredHex = null;
+    document.getElementById("tooltip").style.display = "none";
+  }
+});
+
+window.addEventListener("mouseup", () => {
+  if (isDragging && !dragMoved && hoveredHex) {
+    openModal(keyFor(Math.max(0, hoveredHex.col), Math.max(0, hoveredHex.row)));
+  }
+  isDragging = false;
+});
+
+let touchState = {
+  mode: null,
+  startX: 0,
+  startY: 0,
+  lastX: 0,
+  lastY: 0,
+  moved: false,
+  lastPinchDist: 0
+};
+
+function getTouchDistance(t1, t2) {
+  const dx = t2.clientX - t1.clientX;
+  const dy = t2.clientY - t1.clientY;
+  return Math.hypot(dx, dy);
+}
+
+canvas.addEventListener("touchstart", (e) => {
+  if (!imgLoaded) return;
+  if (e.touches.length === 1) {
+    const t = e.touches[0];
+    touchState.mode = "pan";
+    touchState.startX = t.clientX;
+    touchState.startY = t.clientY;
+    touchState.lastX = t.clientX;
+    touchState.lastY = t.clientY;
+    touchState.moved = false;
+  } else if (e.touches.length === 2) {
+    touchState.mode = "pinch";
+    touchState.moved = true;
+    touchState.lastPinchDist = getTouchDistance(e.touches[0], e.touches[1]);
+  }
+}, { passive: false });
+
+canvas.addEventListener("touchmove", (e) => {
+  if (!imgLoaded) return;
+  e.preventDefault();
+  if (e.touches.length === 1 && touchState.mode === "pan") {
+    const t = e.touches[0];
+    const dx = t.clientX - touchState.lastX;
+    const dy = t.clientY - touchState.lastY;
+    if (Math.hypot(t.clientX - touchState.startX, t.clientY - touchState.startY) > 6) {
+      touchState.moved = true;
+    }
+    offsetX += dx;
+    offsetY += dy;
+    touchState.lastX = t.clientX;
+    touchState.lastY = t.clientY;
+    draw();
+  } else if (e.touches.length === 2) {
+    const t1 = e.touches[0];
+    const t2 = e.touches[1];
+    const dist = getTouchDistance(t1, t2);
+    if (touchState.lastPinchDist > 0 && dist > 0) {
+      const midX = (t1.clientX + t2.clientX) / 2;
+      const midY = (t1.clientY + t2.clientY) / 2;
+      const zoomFactor = dist / touchState.lastPinchDist;
+      const newScale = Math.min(Math.max(scale * zoomFactor, 0.2), 25);
+      offsetX = midX - (midX - offsetX) * (newScale / scale);
+      offsetY = midY - (midY - offsetY) * (newScale / scale);
+      scale = newScale;
+      draw();
+    }
+    touchState.mode = "pinch";
+    touchState.moved = true;
+    touchState.lastPinchDist = dist;
+  }
+}, { passive: false });
+
+canvas.addEventListener("touchend", (e) => {
+  if (!imgLoaded) return;
+  if (e.touches.length === 0) {
+    if (touchState.mode === "pan" && !touchState.moved) {
+      const ix = (touchState.startX - offsetX) / scale;
+      const iy = (touchState.startY - offsetY) / scale;
+      if (ix >= mapLeft && iy >= mapTop && ix <= mapRight && iy <= mapBottom) {
+        const h = pixelToHex(ix, iy);
+        hoveredHex = h;
+        const key = keyFor(Math.max(0, h.col), Math.max(0, h.row));
+        document.getElementById("hud-coord").textContent = `Hex: ${key}`;
+        draw();
+        openModal(key);
+      }
+    }
+    touchState.mode = null;
+    touchState.lastPinchDist = 0;
+  } else if (e.touches.length === 1) {
+    const t = e.touches[0];
+    touchState.mode = "pan";
+    touchState.lastX = t.clientX;
+    touchState.lastY = t.clientY;
+    touchState.moved = true;
+  }
+});
+
+function openModal(key) {
+  editingKey = key;
+  const entry = hexData[key] || { explored: false, title: "", notes: "", pin: "" };
+  const titleInput = document.getElementById("hex-title");
+  const notesInput = document.getElementById("hex-notes");
+  const exploredInput = document.getElementById("hex-explored");
+  const pinSelect = document.getElementById("hex-pin");
+  const deleteBtn = document.getElementById("delete-hex");
+  const saveBtn = document.getElementById("save-hex");
+  const closeBtn = document.getElementById("close-modal");
+  const statusEl = document.getElementById("view-status");
+
+  document.getElementById("modal-heading").textContent = `Hex ${key} (6-Mile Scale)`;
+  exploredInput.checked = !!entry.explored;
+  pinSelect.value = entry.pin || "";
+  titleInput.value = entry.title || "";
+  notesInput.value = entry.notes || "";
+
+  titleInput.readOnly = editLocked;
+  notesInput.readOnly = editLocked;
+  exploredInput.disabled = editLocked;
+  pinSelect.disabled = editLocked;
+  deleteBtn.style.display = editLocked ? "none" : "inline-block";
+  saveBtn.style.display = editLocked ? "none" : "inline-block";
+  closeBtn.textContent = editLocked ? "Close" : "Cancel";
+  statusEl.textContent = editLocked ? "Read-only mode: toggle 'Edit: Locked' in the toolbar to make changes." : "";
+
+  document.getElementById("modal-backdrop").style.display = "flex";
+}
+
+function closeModal() {
+  document.getElementById("modal-backdrop").style.display = "none";
+  editingKey = null;
+}
+
+document.getElementById("copy-hex-link").onclick = async () => {
+  if (!editingKey) return;
+  const baseUrl = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  const shareUrl = `${baseUrl}#${editingKey}`;
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    alert(`Copied link: ${shareUrl}`);
+  } catch {
+    window.prompt("Copy this hex link:", shareUrl);
+  }
+};
+
+document.getElementById("save-hex").onclick = () => {
+  if (editLocked || !editingKey) return;
+  const explored = document.getElementById("hex-explored").checked;
+  const pin = document.getElementById("hex-pin").value || "";
+  const title = document.getElementById("hex-title").value.trim();
+  const notes = document.getElementById("hex-notes").value.trim();
+
+  if (!explored && !title && !notes && !pin) {
+    delete hexData[editingKey];
+  } else {
+    hexData[editingKey] = { explored, pin, title, notes };
+  }
+  persistState();
+  closeModal();
+  draw();
+};
+
+document.getElementById("delete-hex").onclick = () => {
+  if (editLocked || !editingKey) return;
+  delete hexData[editingKey];
+  persistState();
+  closeModal();
+  draw();
+};
+
+document.getElementById("close-modal").onclick = closeModal;
+document.getElementById("modal-x-btn").onclick = closeModal;
+document.getElementById("modal-backdrop").addEventListener("click", (e) => {
+  if (e.target.id === "modal-backdrop") closeModal();
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && editingKey) {
+    closeModal();
+  }
+});
+
+document.getElementById("toggle-grid").onclick = (e) => {
+  showGrid = !showGrid;
+  e.target.textContent = `Grid: ${showGrid ? "ON" : "OFF"}`;
+  draw();
+};
+
+document.getElementById("toggle-lock").onclick = () => {
+  editLocked = !editLocked;
+  syncLockUI();
+};
+
+document.getElementById("grid-opacity").oninput = (e) => {
+  gridOpacity = parseFloat(e.target.value);
+  calib.gridOpacity = gridOpacity;
+  persistState();
+  draw();
+};
+
+const hexScaleInput = document.getElementById("hex-scale");
+const hexScaleVal = document.getElementById("hex-scale-val");
+
+function applyHexScale(val) {
+  let nextVal = parseFloat(val);
+  if (Math.abs(nextVal - 100) <= 0.15) {
+    nextVal = 100;
+  }
+  calib.scalePct = nextVal;
+  hexScaleInput.value = nextVal;
+  hexScaleVal.textContent = `${nextVal.toFixed(1)}%`;
+  recomputeGeometry();
+  persistState();
+  draw();
+}
+
+hexScaleInput.oninput = (e) => applyHexScale(e.target.value);
+hexScaleInput.ondblclick = () => applyHexScale(100);
+
+document.getElementById("border-pad").oninput = (e) => {
+  calib.borderPct = parseFloat(e.target.value);
+  document.getElementById("border-pad-val").textContent = `${calib.borderPct.toFixed(1)}%`;
+  recomputeGeometry();
+  persistState();
+  draw();
+};
+
+function nudge(dx, dy) {
+  calib.shiftX += dx;
+  calib.shiftY += dy;
+  persistState();
+  draw();
+}
+
+document.getElementById("nudge-left").onclick = () => nudge(-1, 0);
+document.getElementById("nudge-right").onclick = () => nudge(1, 0);
+document.getElementById("nudge-up").onclick = () => nudge(0, -1);
+document.getElementById("nudge-down").onclick = () => nudge(0, 1);
+document.getElementById("nudge-reset").onclick = () => {
+  calib = Object.assign({}, DEFAULT_CALIB);
+  syncCalibUI();
+  recomputeGeometry();
+  persistState();
+  draw();
+};
+
+document.getElementById("reset-view").onclick = resetView;
+
+document.getElementById("save-server-btn").onclick = () => {
+  saveToServer({ promptForToken: true, showAlerts: true });
+};
+
+document.getElementById("sync-status").onclick = () => {
+  const current = sessionStorage.getItem(TOKEN_SESSION_KEY) || "";
+  const updated = window.prompt(
+    "Set or clear your session write token for the server save endpoint (leave blank to clear):",
+    current
+  );
+  if (updated === null) return;
+  const trimmed = updated.trim();
+  if (trimmed) {
+    sessionStorage.setItem(TOKEN_SESSION_KEY, trimmed);
+    setSyncStatus("Sync: Token set", "warn");
+  } else {
+    sessionStorage.removeItem(TOKEN_SESSION_KEY);
+    setSyncStatus("Sync: Token needed", "warn");
+  }
+};
+
+document.getElementById("jump-btn").onclick = () => {
+  const val = document.getElementById("jump-input").value.trim();
+  jumpToHexCoord(val, { silent: false });
+};
+
+const searchInput = document.getElementById("search-input");
+const searchResults = document.getElementById("search-results");
+
+searchInput.addEventListener("input", renderSearchResults);
+searchInput.addEventListener("focus", () => {
+  if (searchInput.value.trim()) renderSearchResults();
+});
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    searchResults.style.display = "none";
+    searchInput.blur();
+  } else if (e.key === "Enter") {
+    const matches = searchHexEntries(searchInput.value);
+    if (matches.length > 0) {
+      e.preventDefault();
+      const topKey = matches[0].key;
+      jumpToHexCoord(topKey, { silent: true });
+      searchResults.style.display = "none";
+      openModal(topKey);
+    }
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (!searchResults.contains(e.target) && e.target !== searchInput) {
+    searchResults.style.display = "none";
+  }
+});
+
+document.getElementById("export-btn").onclick = () => {
+  calib.gridOpacity = gridOpacity;
+  const payload = JSON.stringify({ hexes: hexData, calib }, null, 2);
+  const blob = new Blob([payload], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "hex-notes.json";
+  a.click();
+};
+
+document.getElementById("import-input").onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (applyImportedPayload(parsed)) {
+        persistState();
+        draw();
+      } else {
+        alert("Invalid JSON file.");
+      }
+    } catch {
+      alert("Invalid JSON file.");
+    }
+  };
+  reader.readAsText(file);
+};
+
+resizeCanvas();
+</script>
+
+</body>
+</html>
